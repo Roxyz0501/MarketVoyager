@@ -150,6 +150,37 @@ unsafe class Program
         Check(MarketReadiness.Ready(0, 0, false, false, false), "Completed empty search");
         Check(!MarketReadiness.Ready(101, 101, false, false, false), "Native buffer bound");
         Check(!MarketReadiness.Ready(1, -1, false, false, false), "Invalid UI count");
+        var buffer = new Offer[100];
+        proxy.ListingCount = 100;
+        for (int i = 0; i < 100; i++)
+        {
+            ref var listing = ref proxy.Listings[i];
+            listing.ItemId = 42; listing.ListingId = (ulong)i + 1; listing.UnitPrice = 100;
+            listing.Quantity = 5; listing.TotalTax = 25; listing.IsHqItem = i % 2 == 1;
+        }
+        Check(NativeMarket.CopyOffers(&proxy,42,7,100,buffer)==100 && buffer[99]==new Offer(100,42,100,5,25,true),
+            "Read all fields of the last row of a full page");
+        proxy.Listings[0].ContentId = 7;
+        proxy.Listings[1].IsMannequin = true;
+        proxy.Listings[2].IsSellingAsSet = true;
+        int copied = NativeMarket.CopyOffers(&proxy,42,7,100,buffer);
+        Check(copied==97 && buffer[0].Id==4 && buffer[96].Id==100, "Own, mannequin and set listings excluded in order");
+        proxy.Listings[99].ItemId = 43;
+        Check(NativeMarket.CopyOffers(&proxy,42,7,100,buffer)<0, "Stale final row rejects the entire page");
+        proxy.Listings[99].ItemId = 42;
+        proxy.Listings[0].ItemId = 43;
+        Check(NativeMarket.CopyOffers(&proxy,42,7,100,buffer)<0, "Even excluded rows must match the item");
+        proxy.Listings[0].ItemId = 42;
+        Check(NativeMarket.CopyOffers(&proxy,42,7,99,buffer)<0 && NativeMarket.CopyOffers(&proxy,43,7,100,buffer)<0,
+            "Changed count or search ID invalidates the read");
+        proxy.ListingCount = 4;
+        var original = buffer[0];
+        proxy.Listings[3].TotalTax++;
+        copied = NativeMarket.CopyOffers(&proxy,42,7,4,buffer);
+        Check(copied==1 && !buffer.AsSpan(0,copied).Contains(original) && buffer[0].Tax==26,
+            "Shorter page with changed tax cannot confirm the old offer");
+        proxy.ListingCount = 0;
+        Check(NativeMarket.CopyOffers(&proxy,42,7,0,buffer)==0, "Completed empty page exposes no buffered rows");
         TargetSystem.Addresses.InteractWithObject.Value = (nint)(delegate* unmanaged<TargetSystem*, NativeObject*, byte, ulong>)&Interact;
         TargetSystem targets = default; NativeObject board = default; board.Position = new(1,0,0);
         Check(NativeMarket.InteractNearby(&targets,&board,new(0,0,0),true) && interactions==1 && !sightCheck,

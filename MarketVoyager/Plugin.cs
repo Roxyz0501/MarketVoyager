@@ -76,6 +76,7 @@ public sealed partial class Plugin : IDalamudPlugin
         commands.AddHandler("/marketvoyager", new CommandInfo((_, args) => { if (args.Trim() == "stop") runner.Stop(); else open = true; }) { HelpMessage = "Market Voyager" });
         purchased = x => { lock (receiptGate) { if (!disposed) receipts.Enqueue((x.CatalogId, x.ItemQuantity)); } };
         board.ItemPurchased += purchased;
+        pi.ActivePluginsChanged += travel.InvalidateDisplay;
         logout = (_, _) => OnLogout();
         client.Logout += logout;
         framework.Update += Update;
@@ -177,8 +178,9 @@ public sealed partial class Plugin : IDalamudPlugin
         { config.PurchaseDelayMs = 100; ScheduleSave(); }
         ImGui.TextWrapped(T("PurchaseDelayHelp"));
         ImGui.Separator();
-        foreach (var dependency in new[] { "Lifestream", "vnavmesh" })
-            ImGui.TextUnformatted($"{dependency}: {T(travel.Loaded(dependency) ? "Loaded" : "Missing")}");
+        var status = travel.DisplayStatus;
+        ImGui.TextUnformatted($"Lifestream: {T(status.Lifestream ? "Loaded" : "Missing")}");
+        ImGui.TextUnformatted($"vnavmesh: {T(status.Navmesh ? "Loaded" : "Missing")}");
         ImGui.TextWrapped(T("Help")); ImGui.TextWrapped(T("RetryHelp"));
     }
     private void TrySaveSafety()
@@ -205,6 +207,7 @@ public sealed partial class Plugin : IDalamudPlugin
         runner.Stop(); yesAlready.Remove("MarketVoyager");
         pi.UiBuilder.Draw -= Draw; pi.UiBuilder.OpenMainUi -= Open; pi.UiBuilder.OpenConfigUi -= Open;
         framework.Update -= Update; board.ItemPurchased -= purchased; client.Logout -= logout;
+        pi.ActivePluginsChanged -= travel.InvalidateDisplay;
         commands.RemoveHandler("/marketvoyager");
         lock (receiptGate) { while (receipts.TryDequeue(out _)) { } }
         persistence.Dispose(); font.Dispose();

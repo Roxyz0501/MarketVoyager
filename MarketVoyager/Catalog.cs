@@ -7,6 +7,40 @@ public sealed record BatchOptions(int Price, int Quantity, Quality Quality, bool
     bool SetPrice = true, bool SetQuantity = true, bool SetQuality = true);
 public readonly record struct BatchResult(int Changed, int Skipped, string? Error = null);
 
+// Only the displayed search is retained. Live rows keep prices and purchase counters current.
+internal sealed class RegisteredFilter
+{
+    private readonly List<BuyRule> matches = [];
+    private List<BuyRule>? source;
+    private string search = "";
+    private int size;
+
+    public void Clear()
+    {
+        source = null;
+        matches.Clear();
+    }
+
+    public List<BuyRule> Get(List<BuyRule> rows, string query, IReadOnlyDictionary<uint, CatalogItem> catalogue)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            if (source != null) Clear();
+            return rows;
+        }
+        if (source == rows && size == rows.Count && search == query) return matches;
+        Clear();
+        foreach (var rule in rows)
+            if ((catalogue.TryGetValue(rule.ItemId, out var item) && item.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                || rule.ItemId.ToString() == query)
+                matches.Add(rule);
+        source = rows;
+        search = query;
+        size = rows.Count;
+        return matches;
+    }
+}
+
 public static class Catalog
 {
     public const int ListCapacity = 1000;

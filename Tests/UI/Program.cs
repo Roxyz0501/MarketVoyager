@@ -29,6 +29,12 @@ unsafe class Program
    var textures=new Dictionary<ulong,(nint,int,int)>();
    for(int i=0;i<io.Fonts.Textures.Size;i++) { byte* pixels; int w=0,h=0,bpp=0; io.Fonts.GetTexDataAsRGBA32(i,&pixels,&w,&h,&bpp); io.Fonts.SetTexID(i,new ImTextureID((ulong)i+1)); textures[(ulong)i+1]=((nint)pixels,w,h); }
    void Frame() { ImGui.NewFrame(); Invoke("Draw"); ImGui.Render(); }
+   if (args.Contains("--bench"))
+   {
+    UiBench.Run(plugin, game);
+    ImGui.DestroyContext(); foreach(var pin in Dummy.Pins) pin.Free();
+    return;
+   }
    Dummy.Config.Lists[0].Items = game.GetExcelSheet<Lumina.Excel.Sheets.Item>()!.Where(x => x.ItemSearchCategory.RowId != 0 && x.PriceLow >= 10).Take(45)
     .Select((x,i) => new BuyRule { ItemId=x.RowId, UnitLimit=5000+i*100, QuantityLimit=20, Purchased=i%5, Quality=x.CanBeHq ? Quality.Any : Quality.Nq, IncludeTax=i%2==0 }).ToList();
    var codes=new[]{"ja","en","de","fr","ko","zh-Hans","zh-Hant"};
@@ -51,6 +57,21 @@ unsafe class Program
 
    }
    Dummy.Config.Language="ja";
+   var travelObject=type.GetField("travel",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(plugin)!;
+   bool LiveReady() => (bool)travelObject.GetType().GetProperty("Ready")!.GetValue(travelObject)!;
+   (bool,bool) Display() => ((bool,bool))travelObject.GetType().GetProperty("DisplayStatus")!.GetValue(travelObject)!;
+   int readsBefore=Dummy.PluginReads;
+   Frame(); Frame();
+   Check(Display()==(false,false) && Dummy.PluginReads==readsBefore,"unchanged draws reuse the displayed state");
+   Dummy.Installed=[new InstalledPlugin("vnavmesh"),new InstalledPlugin("Lifestream",false),new InstalledPlugin("Lifestream")];
+   Dummy.Changed!(null!);
+   Frame(); Frame();
+   Check(Display()==(true,true) && Dummy.PluginReads==readsBefore+1,"one refresh on dependency change including duplicate IDs");
+   Dummy.Installed=[new InstalledPlugin("Lifestream"),new InstalledPlugin("vnavmesh",false)];
+   Check(!LiveReady() && Dummy.PluginReads==readsBefore+2,"runner detects dependency unload before any notification");
+   Dummy.Changed!(null!);
+   Check(Display()==(true,false) && Dummy.PluginReads==readsBefore+3,"display reflects plugin unload");
+   Dummy.Installed=[]; Dummy.Changed!(null!);
    var runner=type.GetField("runner",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(plugin)!;
    var runnerType=runner.GetType(); var state=runnerType.GetProperty("State")!;
    state.SetValue(runner,Enum.Parse(state.PropertyType,"Search"));
@@ -94,6 +115,17 @@ unsafe class Program
        "receipt wakes inventory check without advancing to another purchase");
    Dummy.Config.Pending=null;
    runnerType.GetMethod("Stop")!.Invoke(runner,[Enum.Parse(state.PropertyType,"Stopped")]);
+   nextField.SetValue(runner,DateTime.MinValue);
+   runnerType.GetMethod("Tick")!.Invoke(runner,null);
+   Check((DateTime)nextField.GetValue(runner)! == DateTime.MinValue,"stopped without pending does not schedule work");
+   Dummy.Config.Pending=reservation;
+   var stoppedAt=DateTime.UtcNow;
+   runnerType.GetMethod("Tick")!.Invoke(runner,null);
+   var due=(DateTime)nextField.GetValue(runner)!;
+   Check(due>=stoppedAt.AddSeconds(1) && due<=DateTime.UtcNow.AddSeconds(1)
+       && ReferenceEquals(Dummy.Config.Pending,reservation) && Dummy.Saves==receiptSaves,
+       "stopped unresolved purchase still reconciles on schedule and remains blocked while logged out");
+   Dummy.Config.Pending=null;
    runnerType.GetField("rules",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(runner,new List<BuyRule>{new(){ItemId=5333,QuantityLimit=10},new(){ItemId=4,QuantityLimit=10}});
    var retryField=runnerType.GetField("listingRetries",BindingFlags.Instance|BindingFlags.NonPublic)!;
    retryField.SetValue(runner,3);
@@ -322,8 +354,9 @@ unsafe class Program
    storageType.GetProperty("Status")!.SetValue(storage,"");
   }
   Check(Dummy.Subscriptions==0,"Unsubscribes events"); Check(Dummy.Commands.Count==0,"Removes command");
+  Check(Dummy.Changed==null,"Unsubscribes dependency event");
   ImGui.DestroyContext(); foreach(var pin in Dummy.Pins) pin.Free();
-  Console.WriteLine($"PASS {checks} UI/glyph/lifecycle checks; 53 background renders.");
+  Console.WriteLine($"PASS {checks} UI/glyph/lifecycle checks; {Directory.GetFiles(output,"*.bmp").Length} background renders.");
  }
 }
 public unsafe class Dummy:DispatchProxy
@@ -331,6 +364,9 @@ public unsafe class Dummy:DispatchProxy
  public static GameData Game=null!;
  public static Configuration Config=new(){Language="ja",Lists=[new(){Name="材料の購入",AutoSell=true,Items=[new(){ItemId=5333,UnitLimit=5000,QuantityLimit=20,Quality=Quality.Any},new(){ItemId=4,UnitLimit=1000,QuantityLimit=5,Quality=Quality.Hq}]}]};
  public static int Subscriptions;
+ public static int PluginReads;
+ public static IDalamudPluginInterface.ActivePluginsChangedDelegate? Changed;
+ public static IExposedPlugin[] Installed = [];
  public static string StorageDirectory="";
  public static object? Storage;
  public static int Saves=>Storage==null?0:(int)(long)Storage.GetType().GetProperty("Writes")!.GetValue(Storage)!;
@@ -349,6 +385,8 @@ public unsafe class Dummy:DispatchProxy
  protected override object? Invoke(MethodInfo? method,object?[]? args)
  {
   if(method==null) return null;
+  if(method.Name=="add_ActivePluginsChanged") Changed+=(IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
+  if(method.Name=="remove_ActivePluginsChanged") Changed-=(IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
   if(method.Name.StartsWith("add_")) { Subscriptions++; return null; }
   if(method.Name.StartsWith("remove_")) { Subscriptions--; return null; }
   switch(method.Name) {
@@ -379,7 +417,7 @@ public unsafe class Dummy:DispatchProxy
     if(ipcName=="vnavmesh.Path.Stop" && StopFailure) throw new InvalidOperationException("Stop failed");
     return null;
    case "GetExcelSheet": return typeof(GameData).GetMethods().First(x=>x.Name=="GetExcelSheet" && x.IsGenericMethod).MakeGenericMethod(method.GetGenericArguments()).Invoke(Game,[null,null]);
-   case "get_InstalledPlugins": return Array.CreateInstance(method.ReturnType.GetGenericArguments()[0],0);
+   case "get_InstalledPlugins": PluginReads++; return Installed;
    case "AddHandler": return Commands.TryAdd((string)args![0]!, (CommandInfo)args[1]!);
    case "RemoveHandler": return Commands.Remove((string)args![0]!);
    case "get_UiBuilder": case "get_FontAtlas": return DispatchProxy.Create(method.ReturnType,typeof(Dummy));

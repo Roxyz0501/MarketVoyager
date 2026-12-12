@@ -94,18 +94,38 @@ internal sealed unsafe class NativeMarket(IGameGui gui)
             }
         return false;
     }
-    public bool ListingsReady(uint item)
+    // Framework thread only. The span expires on the next read, including selection revalidation.
+    private readonly Offer[] listingBuffer = new Offer[100];
+    public bool TryRead(uint item, ulong owner, out ReadOnlySpan<Offer> offers)
     {
+        offers = default;
         var a = gui.GetAddonByName<AddonItemSearchResult>("ItemSearchResult");
         var proxy = Proxy;
         if (a == null || !Visible("ItemSearchResult") || a->Results == null || proxy == null || proxy->SearchItemId != item) return false;
         // WaitingForListings can remain set after the visible rows are fully populated.
         // Validate the UI rows instead; a still-empty, waiting window is not complete.
-        if (!MarketReadiness.Ready(proxy->ListingCount, a->Results->ListLength,
+        var count = proxy->ListingCount;
+        if (!MarketReadiness.Ready(count, a->Results->ListLength,
             a->Results->IsUpdatePending, a->Results->IsScrollRefreshPending, proxy->WaitingForListings)) return false;
-        for (int i = 0; i < proxy->ListingCount; i++)
-            if (proxy->Listings[i].ItemId != item) return false;
+        int copied = CopyOffers(proxy, item, owner, count, listingBuffer);
+        if (copied < 0) return false;
+        offers = listingBuffer.AsSpan(0, copied);
         return true;
+    }
+    internal static int CopyOffers(InfoProxyItemSearch* proxy, uint item, ulong owner, uint count, Span<Offer> buffer)
+    {
+        if (proxy == null || count > 100 || count > buffer.Length || proxy->ListingCount != count || proxy->SearchItemId != item)
+            return -1;
+        int copied = 0;
+        for (int i = 0; i < count; i++)
+        {
+            ref var row = ref proxy->Listings[i];
+            // A stale row invalidates the entire page, even for excluded sellers.
+            if (row.ItemId != item) return -1;
+            if (row.ContentId == owner || row.IsMannequin || row.IsSellingAsSet) continue;
+            buffer[copied++] = new(row.ListingId, row.ItemId, row.UnitPrice, row.Quantity, row.TotalTax, row.IsHqItem);
+        }
+        return copied;
     }
     public bool ResultsOpenFor(uint item)
     {
@@ -114,30 +134,14 @@ internal sealed unsafe class NativeMarket(IGameGui gui)
     }
     internal static bool ResultsMatch(AgentItemSearch* agent, InfoProxyItemSearch* proxy, uint item) =>
         item != 0 && agent != null && proxy != null && agent->ResultItemId == item && proxy->SearchItemId == item;
-    public List<Offer> Read(uint item, ulong owner)
-    {
-        TryRead(item, owner, out var offers);
-        return offers;
-    }
-    public bool TryRead(uint item, ulong owner, out List<Offer> offers)
-    {
-        offers = [];
-        if (!ListingsReady(item)) return false;
-        for (int i = 0; i < Math.Min(Proxy->ListingCount, 100); i++)
-        {
-            var row = Proxy->Listings[i];
-            if (row.ItemId != item || row.ContentId == owner || row.IsMannequin || row.IsSellingAsSet) continue;
-            offers.Add(new(row.ListingId, row.ItemId, row.UnitPrice, row.Quantity, row.TotalTax, row.IsHqItem));
-        }
-        return true;
-    }
     public bool SelectOffer(Offer offer, ulong owner, Action? beforeSelection = null)
     {
-        if (Visible("SelectYesno") || !Read(offer.Item, owner).Contains(offer)) return false;
+        if (Visible("SelectYesno") || !TryRead(offer.Item, owner, out var fresh) || !fresh.Contains(offer)) return false;
         var a = gui.GetAddonByName<AddonItemSearchResult>("ItemSearchResult");
-        if (a == null || a->Results == null) return false;
-        for (int i = 0; i < Math.Min(Proxy->ListingCount, 100); i++)
-            if (Proxy->Listings[i].ListingId == offer.Id && i < a->Results->GetItemCount())
+        var proxy = Proxy;
+        if (a == null || a->Results == null || proxy == null || proxy->SearchItemId != offer.Item || proxy->ListingCount > 100) return false;
+        for (int i = 0; i < proxy->ListingCount; i++)
+            if (proxy->Listings[i].ListingId == offer.Id && i < a->Results->GetItemCount())
             {
                 beforeSelection?.Invoke();
                 a->Results->DispatchItemEvent(i, AtkEventType.ListItemClick);

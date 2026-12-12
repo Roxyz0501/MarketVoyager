@@ -199,10 +199,10 @@ internal sealed unsafe class Runner(Configuration config, Travel travel, NativeM
     }
     public void Tick()
     {
+        if (pause.Paused || (!Running && config.Pending == null)) return;
         if (DateTime.UtcNow < next) return;
         if (!Running)
         {
-            if (config.Pending == null) return;
             next = DateTime.UtcNow.AddSeconds(1);
             try { ResolveStoppedPurchase(false, false); }
             catch (Exception ex) { log.Warning(ex, "Stopped purchase reconciliation failed"); next = DateTime.UtcNow.AddSeconds(30); }
@@ -365,17 +365,16 @@ internal sealed unsafe class Runner(Configuration config, Travel travel, NativeM
                         if (!market.SelectOffer(offer, character)) throw new InvalidOperationException("Retry listing changed");
                         Set(Phase.Confirm, 15); break;
                     }
-                    var options = available.Where(x => !attempted.Contains(x.Id) && Rules.Eligible(rule, x, item.CanBeHq))
-                        .OrderBy(x => x.Price).ThenBy(x => x.Total).ThenBy(x => x.Id).ToList();
-                    OfferCount = available.Count; CandidateCount = options.Count; EvaluatedItem = rule.ItemId;
+                    CandidateCount = Rules.Choose(rule, available, attempted, item.CanBeHq, out var best);
+                    OfferCount = available.Length; EvaluatedItem = rule.ItemId;
                     if (!evaluated)
                     {
                         evaluated = true;
                         log.Information("Market eligibility item {Item}: {Offers} offers, {Candidates} candidates; cap {Cap}, tax {Tax}, quality {Quality}, remaining {Remaining}",
-                            rule.ItemId, available.Count, options.Count, rule.UnitLimit, rule.IncludeTax, rule.Quality, (long)rule.QuantityLimit - rule.Purchased);
+                            rule.ItemId, available.Length, CandidateCount, rule.UnitLimit, rule.IncludeTax, rule.Quality, (long)rule.QuantityLimit - rule.Purchased);
                     }
-                    if (options.Count == 0) { NextItem(true); break; }
-                    offer = options[0];
+                    if (CandidateCount == 0) { NextItem(true); break; }
+                    offer = best;
                     if (InventoryManager.Instance() == null || offer.Total > InventoryManager.Instance()->GetGil())
                         throw new InvalidOperationException("Insufficient gil");
                     // Persist the reservation BEFORE any purchase interaction. Never blindly retry.

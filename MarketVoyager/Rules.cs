@@ -65,11 +65,35 @@ public static class Rules
     }
     // Remaining quantity counts units, not listings. A market stack cannot be split.
     public static bool Eligible(BuyRule rule, Offer offer, bool canHq) =>
-        rule.ItemId != 0 && Enum.IsDefined(rule.Quality) && rule.UnitLimit > 0 && rule.QuantityLimit > 0 && rule.Purchased >= 0 &&
+        Valid(rule) && Matches(rule, offer, canHq);
+
+    private static bool Valid(BuyRule rule) =>
+        rule.ItemId != 0 && Enum.IsDefined(rule.Quality) && rule.UnitLimit > 0 && rule.QuantityLimit > 0 && rule.Purchased >= 0;
+
+    private static bool Matches(BuyRule rule, in Offer offer, bool canHq) =>
         offer.Id != 0 && offer.Item == rule.ItemId &&
         (rule.IncludeTax ? offer.Total <= (ulong)rule.UnitLimit * offer.Quantity : offer.Price <= (uint)rule.UnitLimit) &&
         offer.Quantity > 0 && offer.Quantity <= (long)rule.QuantityLimit - rule.Purchased &&
         (!canHq ? !offer.Hq : rule.Quality == Quality.Any || offer.Hq == (rule.Quality == Quality.Hq));
+
+    internal static int Choose(BuyRule rule, ReadOnlySpan<Offer> offers, HashSet<ulong> attempted, bool canHq, out Offer best)
+    {
+        int count = 0;
+        best = default;
+        if (!Valid(rule) || rule.Purchased >= rule.QuantityLimit) return 0;
+        bool hasAttempts = attempted.Count != 0;
+        foreach (ref readonly var offer in offers)
+        {
+            if ((hasAttempts && attempted.Contains(offer.Id)) || !Matches(rule, offer, canHq)) continue;
+            // Preserve stable ordering on equal keys, including the tax in the total.
+            if (count == 0 || offer.Price < best.Price ||
+                (offer.Price == best.Price && (offer.Total < best.Total ||
+                    (offer.Total == best.Total && offer.Id < best.Id))))
+                best = offer;
+            count++;
+        }
+        return count;
+    }
 
     public static bool Overlaps(BuyRule left, BuyRule right, bool canHq) => left.ItemId == right.ItemId &&
         (!canHq || left.Quality == Quality.Any || right.Quality == Quality.Any || left.Quality == right.Quality);

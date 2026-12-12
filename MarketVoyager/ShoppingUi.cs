@@ -12,6 +12,8 @@ public sealed partial class Plugin
     private readonly HashSet<uint> selectedItems = [];
     private readonly HashSet<Guid> selectedRules = [];
     private string query = "", registeredQuery = "";
+    private readonly RegisteredFilter registeredFilter = new();
+    private readonly string[] qualityChoices = ["NQ", "HQ", ""];
     private uint category;
     private int minimumNpc, sort, cataloguePage, rulePage;
     private int batchPrice = 100, batchQuantity = 1, batchQuality, margin = 1;
@@ -28,13 +30,17 @@ public sealed partial class Plugin
     }
     private BatchOptions Options(bool editing = false) => new(batchPrice, batchQuantity, (Quality)batchQuality,
         batchTax, npcMode, margin, !editing || setPrice, !editing || setQuantity, !editing || setQuality);
-    private void ApplyResult(BatchResult result) { batchMessage = result; if (result.Changed > 0) Save(); }
+    private void ApplyResult(BatchResult result)
+    {
+        batchMessage = result;
+        if (result.Changed > 0) { registeredFilter.Clear(); Save(); }
+    }
     private bool EditingLocked => runner.Running && !runner.IsPaused;
     private bool LedgerLocked(Guid id) => config.HasPending(id);
     private void RemoveRows(ShoppingList list, IReadOnlySet<Guid> ids)
     {
         if (EditingLocked) return;
-        if (config.RemoveRules(list, ids) > 0) Save();
+        if (config.RemoveRules(list, ids) > 0) { registeredFilter.Clear(); Save(); }
         selectedRules.ExceptWith(ids);
     }
     private void DeleteList(ShoppingList list)
@@ -44,6 +50,7 @@ public sealed partial class Plugin
         if (index < 0) return;
         config.RemoveRules(list, list.Items.Select(x => x.Id).ToHashSet());
         config.Lists.RemoveAt(index);
+        registeredFilter.Clear();
         if (config.Lists.Count == 0) config.Lists.Add(new() { Name = $"{T("Lists")} 1" });
         config.Selected = Math.Clamp(config.Selected > index ? config.Selected - 1 : config.Selected, 0, config.Lists.Count - 1);
         selectedRules.Clear(); rulePage = 0; batchMessage = null;
@@ -52,7 +59,8 @@ public sealed partial class Plugin
     }
     private void DrawTransport()
     {
-        ImGui.BeginDisabled(persistence.Blocked || runner.Running || config.Pending != null || config.PendingSale != null || !travel.Ready || config.Lists[config.Selected].Items.Count == 0);
+        ImGui.BeginDisabled(persistence.Blocked || runner.Running || config.Pending != null || config.PendingSale != null ||
+            config.Lists[config.Selected].Items.Count == 0 || travel.DisplayStatus != (true, true));
         if (ImGui.Button("\u25B6 " + T("Run") + "###Run")) StartRun();
         ImGui.EndDisabled(); ImGui.SameLine();
         ImGui.BeginDisabled(!runner.Running);
@@ -313,8 +321,7 @@ public sealed partial class Plugin
             if (batchMessage?.Error is { } error) ImGui.TextWrapped(T(error));
             ImGui.EndPopup();
         }
-        var rows = string.IsNullOrWhiteSpace(registeredQuery) ? list.Items : list.Items.Where(x =>
-            catalogueById.TryGetValue(x.ItemId, out var item) && item.Name.Contains(registeredQuery, StringComparison.OrdinalIgnoreCase) || x.ItemId.ToString() == registeredQuery).ToList();
+        var rows = registeredFilter.Get(list.Items, registeredQuery, catalogueById);
         PageControls("RulePages", ref rulePage, rows.Count);
         Guid? remove = null;
         if (ImGui.BeginTable("RulesTableV2", 9, TableFlags, new(0, Math.Max(100, ImGui.GetContentRegionAvail().Y))))
@@ -322,14 +329,17 @@ public sealed partial class Plugin
             Column("", 30); Column(T("ByName"), 275); Column(T("Quality"), 100); Column(T("UnitShort"), 115);
             Column(T("TaxShort"), 65); Column(T("QuantityShort"), 100); Column(T("Bought"), 90); Column(T("NpcPrice"), 150); Column("...", 40);
             ImGui.TableSetupScrollFreeze(2, 1); ImGui.TableHeadersRow();
-            foreach (var rule in rows.Skip(rulePage * PageSize).Take(PageSize))
+            qualityChoices[2] = T("AnyShort");
+            int start = rulePage * PageSize, end = Math.Min(start + PageSize, rows.Count);
+            for (int row = start; row < end; row++)
             {
+                var rule = rows[row];
                 catalogueById.TryGetValue(rule.ItemId, out var item); ImGui.PushID(rule.Id.ToString());
                 ImGui.TableNextRow(); ImGui.TableNextColumn(); bool selected = selectedRules.Contains(rule.Id);
                 if (ImGui.Checkbox("###Selected", ref selected)) { if (selected) selectedRules.Add(rule.Id); else selectedRules.Remove(rule.Id); }
                 Cell(item?.Name ?? rule.ItemId.ToString());
                 ImGui.TableNextColumn(); int quality = (int)rule.Quality; ImGui.SetNextItemWidth(-1); ImGui.BeginDisabled(item?.CanHq != true);
-                if (ImGui.Combo("###Quality", ref quality, new[] { "NQ", "HQ", T("AnyShort") }, 3))
+                if (ImGui.Combo("###Quality", ref quality, qualityChoices, 3))
                     ApplyResult(Catalog.Edit(list, new HashSet<Guid> { rule.Id }, catalogueById,
                         new(rule.UnitLimit, rule.QuantityLimit, (Quality)quality, rule.IncludeTax, false, margin, false, false)));
                 ImGui.EndDisabled();

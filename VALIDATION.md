@@ -1,3 +1,22 @@
+# 1.0.1.11 — 2026-12-12
+
+Compared 1.0.1.10 (9e07ade) and 1.0.1.11 on the same Windows x64 machine, .NET 10.0.12, Release, DOTNET_TieredCompilation=0. The optional --bench arguments to Tests and Tests/UI run offline. Times below are median ns per operation over nine batches after half a batch of warmup. Bytes are mean managed allocations on the calling thread, measured with GC.GetAllocatedBytesForCurrentThread. They exclude native allocations, initial buffers, host scheduling, GPU, disk and game traffic. Timings vary with host load.
+
+| Operation | Before ns | After ns | Before bytes | After bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Idle Plugin.Update | 61.6 | 46.3 | 0 | 0 |
+| Registered, no filter | 84101 | 74330 | 7113 | 5352 |
+| Registered, no match | 41459 | 18959 | 32898 | 984 |
+| Registered, ア | 143450 | 75195 | 33882 | 5424 |
+| Choose, 0/100 eligible | 771 | 176 | 592 | 0 |
+| Choose, 50/100 eligible | 2429 | 260 | 5368 | 0 |
+| Choose, 100/100 eligible | 6476 | 235 | 9768 | 0 |
+
+- UI harness on both builds used the same 1,000 market items, 100 simulated plugins (both dependencies last), Japanese UI and 1440×900 ImGui display. 500,000 idle updates or 400 full ImGui frames per batch. Before/after vertex counts agreed (3104, 942, 3100). The unchanged display used 7200 → 0 installed-plugin reads per 3600 frames. Target and observed writes were zero in each batch. First display and a dependency change each need a single enumeration. The runner checks live availability even before a change event reaches the UI. No changes to the separate shared information tab.
+- The selector benchmark compares the old predicate and stable LINQ sort with production Choose on prebuilt pages, 10,000 iterations per batch. Fixed price permutation, tax enabled, two units per listing, no prior attempts. Input reading and game actions excluded. The old sort and the new selection also agreed on count and complete winner for 5,000 generated pages including attempted IDs, invalid rules, different qualities and quantity limits. Explicit equal keys and 64-bit totals covered. The native read buffer is bounded at 100 offers, each selection reads the live page again. No new purchase, IPC, packet, retry, network or storage operations. Host/gameserver counts were not measured.
+- Clean locked Release build, 0 warnings and 0 errors. 10,970 core checks, 555 native fixture checks, 1,193 UI/lifecycle checks with 60 renders across seven languages, 38 persistence checks. Test projects report MSB3246 for native DLLs in their wildcard references. Simulated persistence produced 15 committed payloads (5,234 logical bytes). Stopped reconciliation schedules another check when pending, including while logged out. No real client operations or physical SSD measurements.
+- SHA-256 unchanged for every workspace template, both bundled standard sources and the dependency definitions. The embedded shared tab call and font setup matched the parent. No changes to the persistence or recovery implementations.
+
 # 1.0.1.10 — 2026-11-23
 
 Canonical information/tabs sources copied byte-identically. Two required dependencies match Travel.Ready; YesAlready is not a dependency. Seven-language information renders and glyph coverage passed (1186 UI checks), core 960, native 548, persistence 38. Release build passed. Test restore reported NU1900 (restricted NuGet connectivity); native fixture wildcard reports MSB3246. In-game installer clicks remain unverified. Information status reads local installed plugins only on first draw or explicit refresh; no added network or persistence writes. Existing settings retained.

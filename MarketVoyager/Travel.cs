@@ -8,8 +8,40 @@ internal sealed class Travel(IDalamudPluginInterface pi)
     private Task<List<Vector3>>? path;
     private bool restoreCamera;
     public bool PathPending => path != null;
-    public bool Loaded(string name) => pi.InstalledPlugins.Any(x => x.InternalName == name && x.IsLoaded);
-    public bool Ready => Loaded("Lifestream") && Loaded("vnavmesh");
+    private volatile bool displayDirty = true;
+    private (bool Lifestream, bool Navmesh) displayStatus;
+    public void InvalidateDisplay(IActivePluginsChangedEventArgs _) => displayDirty = true;
+    public (bool Lifestream, bool Navmesh) DisplayStatus
+    {
+        get
+        {
+            if (displayDirty)
+            {
+                // An event during enumeration must still invalidate the next frame.
+                displayDirty = false;
+                try { displayStatus = ReadStatus(); }
+                catch { displayDirty = true; throw; }
+            }
+            return displayStatus;
+        }
+    }
+
+    // Always recheck both dependencies for the runner, even if no event was delivered.
+    public bool Ready => ReadStatus() == (true, true);
+    private (bool, bool) ReadStatus()
+    {
+        bool travel = false, nav = false;
+        foreach (var plugin in pi.InstalledPlugins)
+        {
+            switch (plugin.InternalName)
+            {
+                case "Lifestream": travel |= plugin.IsLoaded; break;
+                case "vnavmesh": nav |= plugin.IsLoaded; break;
+            }
+            if (travel && nav) break;
+        }
+        return (travel, nav);
+    }
     public bool Busy => pi.GetIpcSubscriber<bool>("Lifestream.IsBusy").InvokeFunc();
     public bool AtLimsaAetheryte => pi.GetIpcSubscriber<uint>("Lifestream.GetActiveAetheryte").InvokeFunc() == 8;
     public bool TeleportToLimsa() => !Busy &&
