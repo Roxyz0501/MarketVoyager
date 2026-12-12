@@ -1,3 +1,11 @@
+## 2026-12-12 — Market Voyager 1.0.1.11
+
+- [Release](https://github.com/Roxyz0501/MarketVoyager/releases/tag/v1.0.1.11) and [distribution ZIP](https://github.com/Roxyz0501/MarketVoyager/releases/download/v1.0.1.11/MarketVoyager-1.0.1.11.zip). Source and tag `88b753dd5525b1a272402862b3419d7960b2145c`. ZIP 542,233 bytes, nine files, SHA-256 `d90b13cb8b3c56039fb8bf3bea38a251b6c4cf2566029f3f8cce8cb65afef430`.
+- Reduced idle work and cached the displayed dependency state and one registered search. Active runs continue checking the live dependencies. Reused a bounded offer buffer with a fresh read before selection. A single pass counts candidates and chooses the first minimum by unit price, total with tax and ID. The purchase schedule, durable checkpoints and recovery policy remain unchanged.
+- Release .NET 10 x64, median of nine batches. Idle update 61.6 → 46.3 ns. Filtered 1,000-rule display 143.45 → 75.20 µs/frame, 33,882 → 5,424 managed bytes. Selection for 100 eligible offers 6.48 → 0.24 µs, 9,768 → 0 managed bytes. Details and limits in VALIDATION.md.
+- Clean build with no warnings or errors. Passed 10,970 core, 555 native fixture, 1,193 UI and 38 storage checks. Standard templates, embedded UI calls and bundled shared sources unchanged. No game input, real purchases, installed DLL replacement or live network measurement.
+- Anonymous repository, icon (PNG), release, archive, manifest and hash verified. Shared repo.json commit `c082872dc5386a299d28b33d89feeafd7f92a806` preserved all 18 other entries. Verified the pinned and main index and all three download links.
+
 ## 2026-11-23 — Market Voyager 1.0.1.10
 
 - Release: https://github.com/Roxyz0501/MarketVoyager/releases/tag/v1.0.1.10
