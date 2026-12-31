@@ -1,3 +1,10 @@
+# 1.0.1.12 — 2027-01-01
+
+- Clean .NET 10 Release rebuild with locked dependencies and Dalamud API 15 passed with zero warnings and errors. Core 10,970, native 555, persistence 38 and UI 1,303 checks passed. The native and UI test harnesses still warn MSB3246 about a native DLL in the wildcard references. The persistence fixture committed 15 payloads totalling 5,234 logical bytes.
+- StandardPluginCommands.cs, StandardPluginTabs.cs and StandardPluginInfo.cs matched the workspace originals byte for byte. The standalone ImGui harness rendered 67 screens. Switching among all seven languages while Commands remained selected preserved its ID and the order Shopping lists, Settings, Commands, Information, Language settings, Support. Checked the font atlas and viewed the seven command renders.
+- Exercised the registered /marketvoyager handler with no arguments and with stop. With a simulated active tour, clicked both copy icons in each language. An isolated ImGui clipboard callback received exactly /marketvoyager and /marketvoyager stop (one space). The four-column table had one subcommand column. Each click copied once, with zero saves or changes to the running state. No host clipboard, player settings or game process was used. In-game layout, chat and OS clipboard integration were not exercised.
+- The listing uses the Shopping lists → Add items path and the actual Add selected items and Start button labels. Source and packaged Punchline and Description are compared as decoded JSON strings. Public distribution checks are recorded in PUBLICATION_STATE.md.
+
 # 1.0.1.11 — 2026-12-12
 
 Compared 1.0.1.10 (9e07ade) and 1.0.1.11 on the same Windows x64 machine, .NET 10.0.12, Release, DOTNET_TieredCompilation=0. The optional --bench arguments to Tests and Tests/UI run offline. Times below are median ns per operation over nine batches after half a batch of warmup. Bytes are mean managed allocations on the calling thread, measured with GC.GetAllocatedBytesForCurrentThread. They exclude native allocations, initial buffers, host scheduling, GPU, disk and game traffic. Timings vary with host load.

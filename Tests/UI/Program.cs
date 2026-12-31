@@ -25,6 +25,10 @@ unsafe class Program
    var texts=type.Assembly.GetType("MarketVoyager.Texts")!;
    string text=(string)texts.GetProperty("FontText",BindingFlags.Public|BindingFlags.Static)!.GetValue(null)!;
    text += (string)type.GetField("DependencyFontText",BindingFlags.Static|BindingFlags.NonPublic)!.GetRawConstantValue()!;
+   var codes=new[]{"ja","en","de","fr","ko","zh-Hans","zh-Hant"};
+   var reference=type.GetField("commandsTab",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(plugin)!;
+   var getFontText=reference.GetType().GetMethod("GetFontText")!.CreateDelegate<Func<string,string>>(reference);
+   text += string.Concat(codes.Select(getFontText));
    foreach(char c in text.Distinct().Where(c=>!char.IsControl(c))) Check(Dummy.Fonts[0].FindGlyphNoFallback(c)!=null,$"Missing glyph U+{(int)c:x4}");
    var textures=new Dictionary<ulong,(nint,int,int)>();
    for(int i=0;i<io.Fonts.Textures.Size;i++) { byte* pixels; int w=0,h=0,bpp=0; io.Fonts.GetTexDataAsRGBA32(i,&pixels,&w,&h,&bpp); io.Fonts.SetTexID(i,new ImTextureID((ulong)i+1)); textures[(ulong)i+1]=((nint)pixels,w,h); }
@@ -37,7 +41,6 @@ unsafe class Program
    }
    Dummy.Config.Lists[0].Items = game.GetExcelSheet<Lumina.Excel.Sheets.Item>()!.Where(x => x.ItemSearchCategory.RowId != 0 && x.PriceLow >= 10).Take(45)
     .Select((x,i) => new BuyRule { ItemId=x.RowId, UnitLimit=5000+i*100, QuantityLimit=20, Purchased=i%5, Quality=x.CanBeHq ? Quality.Any : Quality.Nq, IncludeTax=i%2==0 }).ToList();
-   var codes=new[]{"ja","en","de","fr","ko","zh-Hans","zh-Hant"};
    foreach(var code in codes) {
     Dummy.Config.Language=code; Frame(); Frame(); Check(ImGui.GetDrawData().TotalVtxCount>0,"Draw "+code);
     Renderer.Render(ImGui.GetDrawData(),textures,Path.Combine(output,code+"-lists.bmp"));
@@ -352,6 +355,7 @@ unsafe class Program
    }
    storageType.GetProperty("Blocked")!.SetValue(storage,false);
    storageType.GetProperty("Status")!.SetValue(storage,"");
+   CommandChecks.Run(plugin,Frame,Check,codes,code=>Renderer.Render(ImGui.GetDrawData(),textures,Path.Combine(output,code+"-commands.bmp")));
   }
   Check(Dummy.Subscriptions==0,"Unsubscribes events"); Check(Dummy.Commands.Count==0,"Removes command");
   Check(Dummy.Changed==null,"Unsubscribes dependency event");

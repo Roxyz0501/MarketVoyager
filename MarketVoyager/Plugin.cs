@@ -11,6 +11,19 @@ using Roxyz0501.Dalamud.CommonUi;
 namespace MarketVoyager;
 public sealed partial class Plugin : IDalamudPlugin
 {
+    private const string RootCommand = "/marketvoyager";
+    private const string StopCommand = "stop";
+    private readonly StandardPluginCommands commandsTab = new(
+        new PluginCommand(RootCommand, new InfoText(
+            "Open the Market Voyager window.", "Market Voyagerの画面を開きます。",
+            "Öffnet das Fenster von Market Voyager.", "Ouvre la fenêtre de Market Voyager.",
+            "Market Voyager 창을 엽니다.", "打开 Market Voyager 窗口。", "開啟 Market Voyager 視窗。")),
+        new PluginCommand(RootCommand, new InfoText(
+            "Stop the current shopping tour.", "実行中の巡回購入を停止します。",
+            "Beendet die laufende Einkaufstour.", "Arrête la tournée d’achats en cours.",
+            "진행 중인 순회 구매를 중지합니다.", "停止当前的巡回采购。", "停止目前的巡迴採購。"),
+            subcommands: [StopCommand]));
+
     private readonly IDalamudPluginInterface pi;
     private readonly ICommandManager commands;
     private readonly IFramework framework;
@@ -70,10 +83,11 @@ public sealed partial class Plugin : IDalamudPlugin
             { rule.Quality = Quality.Nq; normalized = true; }
         if (normalized) Save();
         var ranges = (Texts.FontText + DependencyFontText + string.Concat(items.Select(x => x.Name.ToString())) + string.Concat(categories.Select(x => x.Name)) +
-            string.Concat(StandardPluginTabs.Languages.Select(x => x.SelfName)) + "HQNQ0123456789Market VoyagerLifestreamvnavmeshKo-fiRoxyz0501").ToGlyphRange();
+            string.Concat(StandardPluginTabs.Languages.Select(x => x.SelfName + commandsTab.GetFontText(x.Code))) +
+            "HQNQ0123456789Market VoyagerLifestreamvnavmeshKo-fiRoxyz0501").ToGlyphRange();
         font = pi.UiBuilder.FontAtlas.NewDelegateFontHandle(step => step.OnPreBuild(tk =>
             tk.AddDalamudAssetFont(DalamudAsset.NotoSansCjkRegular, new SafeFontConfig { SizePx = 17, GlyphRanges = ranges })));
-        commands.AddHandler("/marketvoyager", new CommandInfo((_, args) => { if (args.Trim() == "stop") runner.Stop(); else open = true; }) { HelpMessage = "Market Voyager" });
+        commands.AddHandler(RootCommand, new CommandInfo((_, args) => { if (args.Trim() == StopCommand) runner.Stop(); else open = true; }) { HelpMessage = "Market Voyager" });
         purchased = x => { lock (receiptGate) { if (!disposed) receipts.Enqueue((x.CatalogId, x.ItemQuantity)); } };
         board.ItemPurchased += purchased;
         pi.ActivePluginsChanged += travel.InvalidateDisplay;
@@ -160,12 +174,15 @@ public sealed partial class Plugin : IDalamudPlugin
                         var changed = StandardPluginTabs.DrawLanguageSelector(T("Language"), T("LanguageHelp"), config.Language!);
                         if (changed != null) { config.Language = changed; Save(); }
                     }, T("Support"), () => StandardPluginTabs.DrawSupportContent(T("Support"), T("SupportHelp"), T("Recipient"), T("Donate")),
-                    StandardPluginInfo.Title(config.Language!), DrawDependencyInfo);
+                    infoLabel: StandardPluginInfo.Title(config.Language!), drawInfo: DrawDependencyInfo,
+                    commandsLabel: StandardPluginCommands.Title(config.Language!), drawCommands: DrawCommands);
                 ImGui.EndTabBar();
             }
         }
         ImGui.End();
     }
+    private void DrawCommands() => commandsTab.Draw(config.Language!);
+
     private void DrawSettings()
     {
         ImGui.TextUnformatted(T("PurchaseDelay"));
@@ -208,7 +225,7 @@ public sealed partial class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw -= Draw; pi.UiBuilder.OpenMainUi -= Open; pi.UiBuilder.OpenConfigUi -= Open;
         framework.Update -= Update; board.ItemPurchased -= purchased; client.Logout -= logout;
         pi.ActivePluginsChanged -= travel.InvalidateDisplay;
-        commands.RemoveHandler("/marketvoyager");
+        commands.RemoveHandler(RootCommand);
         lock (receiptGate) { while (receipts.TryDequeue(out _)) { } }
         persistence.Dispose(); font.Dispose();
     }
