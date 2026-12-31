@@ -1,3 +1,10 @@
+## 2027-01-01 — Market Voyager 1.0.1.12
+
+- [Release](https://github.com/Roxyz0501/MarketVoyager/releases/tag/v1.0.1.12) and [distribution ZIP](https://github.com/Roxyz0501/MarketVoyager/releases/download/v1.0.1.12/MarketVoyager-1.0.1.12.zip). Source and tag `d010119956255aaafbdee1c6a1af4514d0c05a36`. ZIP 545,878 bytes, nine files, SHA-256 `19f166d9a6c4478443109875648e471c28377732c0ae206be996ef518c0fa252`.
+- Added the canonical Commands tab between Settings and Information and exposed /marketvoyager and /marketvoyager stop. The Japanese and English listing covers the available actions and both inputs. The shared command, information and tab sources match the originals.
+- Clean .NET 10 Release build without warnings or errors. Passed 10,970 core, 555 native fixture, 1,303 UI and 38 persistence checks. The isolated ImGui test verified both clipboard actions in all seven languages and rendered 67 screens. No game input or OS clipboard access. Live game integration remains untested.
+- Anonymous HTTP 200 for the repository, PNG, release and ZIP. Downloaded ZIP hash, API 15, source version and tag verified. Index commit `0356367538d9a9ec9079bcce76640b10589ab4d5` changed only MarketVoyager after re-reading on conflict and kept all 24 other entries. The source, ZIP and public main and pinned indexes agree on version, Punchline, Description and URLs.
+
 ## 2026-12-12 — Market Voyager 1.0.1.11
 
 - [Release](https://github.com/Roxyz0501/MarketVoyager/releases/tag/v1.0.1.11) and [distribution ZIP](https://github.com/Roxyz0501/MarketVoyager/releases/download/v1.0.1.11/MarketVoyager-1.0.1.11.zip). Source and tag `88b753dd5525b1a272402862b3419d7960b2145c`. ZIP 542,233 bytes, nine files, SHA-256 `d90b13cb8b3c56039fb8bf3bea38a251b6c4cf2566029f3f8cce8cb65afef430`.
